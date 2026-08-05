@@ -1,0 +1,373 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+
+function createId() {
+  if (typeof crypto !== "undefined" && crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function createAssistantMessage(content, extra = {}) {
+  return {
+    id: createId(),
+    role: "assistant",
+    content,
+    ...extra,
+  };
+}
+
+function createUserMessage(content) {
+  return {
+    id: createId(),
+    role: "user",
+    content,
+  };
+}
+
+function createThread() {
+  return {
+    id: null,
+    startedAt: new Date().toISOString(),
+  };
+}
+
+function formatDateTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "日時不明";
+  }
+
+  return new Intl.DateTimeFormat("ja-JP", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(date);
+}
+
+function getThreadTitle(messages) {
+  const firstUserMessage = messages.find((message) => message.role === "user");
+  if (!firstUserMessage) {
+    return "新しい会話";
+  }
+
+  return firstUserMessage.content.slice(0, 48);
+}
+
+function MessageBubble({ message, showRawMarkdown }) {
+  const isRawMarkdown = message.role === "assistant" && showRawMarkdown;
+
+  return (
+    <article className={`message ${message.role}`}>
+      <div className="avatar" />
+      <div className="message-body">
+        <p className="message-role">{message.role === "user" ? "You" : "AI Agent"}</p>
+        <div className="message-bubble">
+          {isRawMarkdown ? (
+            <pre className="raw-markdown">{message.content}</pre>
+          ) : (
+            <p>{message.content}</p>
+          )}
+
+          {message.tool && message.toolResult ? (
+            <details className="tool-result">
+              <summary>Tool: {message.tool}</summary>
+              <pre>{JSON.stringify(message.toolResult, null, 2)}</pre>
+            </details>
+          ) : null}
+
+          {message.imageUrl ? (
+            <img className="generated-image" src={message.imageUrl} alt="Generated image" />
+          ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+export default function HomePage() {
+  const chatLogRef = useRef(null);
+  const formRef = useRef(null);
+  const textareaRef = useRef(null);
+  const [input, setInput] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [showRawMarkdown, setShowRawMarkdown] = useState(false);
+  const [historyEntries, setHistoryEntries] = useState([]);
+  const [historyError, setHistoryError] = useState("");
+  const [currentThread, setCurrentThread] = useState(createThread);
+  const [messages, setMessages] = useState(() => [
+    createAssistantMessage(
+      "こんにちは。8616 の AI Agent API に接続するチャットUIです。依頼内容を入力してください。",
+    ),
+  ]);
+
+  const canSubmit = useMemo(() => input.trim().length > 0 && !isLoading, [input, isLoading]);
+
+  useEffect(() => {
+    chatLogRef.current?.scrollTo({
+      top: chatLogRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [messages]);
+
+  useEffect(() => {
+    const loadHistory = async () => {
+      try {
+        const response = await fetch("/api/history", { cache: "no-store" });
+        const entries = await response.json();
+
+        if (!response.ok) {
+          throw new Error(entries.error ?? "履歴を読み込めませんでした。");
+        }
+
+        setHistoryEntries(entries);
+      } catch (error) {
+        setHistoryError(error.message);
+      }
+    };
+
+    loadHistory();
+  }, []);
+
+  const resizeTextarea = () => {
+    const textarea = textareaRef.current;
+    if (!textarea) {
+      return;
+    }
+
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`;
+  };
+
+  const resetChat = () => {
+    setMessages([
+      createAssistantMessage(
+        "こんにちは。8616 の AI Agent API に接続するチャットUIです。依頼内容を入力してください。",
+      ),
+    ]);
+    setCurrentThread(createThread());
+    setInput("");
+
+    requestAnimationFrame(() => {
+      resizeTextarea();
+      textareaRef.current?.focus();
+    });
+  };
+
+  const saveCurrentThread = async () => {
+    if (!messages.some((message) => message.role === "user")) {
+      return true;
+    }
+
+    setIsSaving(true);
+    setHistoryError("");
+
+    try {
+      const updatedAt = new Date().toISOString();
+      const response = await fetch("/api/history", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          id: currentThread.id,
+          title: getThreadTitle(messages),
+          startedAt: currentThread.startedAt,
+          updatedAt,
+          messages,
+        }),
+      });
+      const entry = await response.json();
+
+      if (!response.ok) {
+        throw new Error(entry.error ?? "履歴を保存できませんでした。");
+      }
+
+      setCurrentThread((thread) => ({ ...thread, id: entry.id }));
+      setHistoryEntries((current) =>
+        [entry, ...current.filter((currentEntry) => currentEntry.id !== entry.id)].sort(
+          (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+        ),
+      );
+      return true;
+    } catch (error) {
+      setHistoryError(error.message);
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleNewChat = async () => {
+    if (isLoading || isSaving) {
+      return;
+    }
+
+    if (await saveCurrentThread()) {
+      resetChat();
+    }
+  };
+
+  const openHistory = (entry) => {
+    if (isLoading || isSaving) {
+      return;
+    }
+
+    setMessages(entry.messages);
+    setCurrentThread({
+      id: entry.id,
+      startedAt: entry.startedAt,
+    });
+    setInput("");
+    setHistoryError("");
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    const query = input.trim();
+    if (!query || isLoading) {
+      return;
+    }
+
+    const userMessage = createUserMessage(query);
+    const pendingMessage = createAssistantMessage("Thinking...");
+
+    setMessages((current) => [...current, userMessage, pendingMessage]);
+    setInput("");
+    setIsLoading(true);
+
+    requestAnimationFrame(() => resizeTextarea());
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ query }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? `Request failed (${response.status})`);
+      }
+
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== pendingMessage.id),
+        createAssistantMessage(result.answer ?? "", {
+          tool: result.tool ?? null,
+          toolResult: result.tool_result ?? null,
+          imageUrl: result.imageUrl ?? null,
+        }),
+      ]);
+    } catch (error) {
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== pendingMessage.id),
+        createAssistantMessage(`エラー: ${error.message}`),
+      ]);
+    } finally {
+      setIsLoading(false);
+      textareaRef.current?.focus();
+    }
+  };
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <div>
+          <p className="sidebar-label">AI Agent</p>
+          <h1>Chat UI for Coco</h1>
+          <p className="sidebar-copy"></p>
+        </div>
+
+        <div className="sidebar-actions">
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={handleNewChat}
+            disabled={isLoading || isSaving}
+          >
+            {isSaving ? "保存中..." : "新しいチャット"}
+          </button>
+
+          <div className="thread-list" aria-label="保存済みのチャット履歴">
+            <p className="thread-list-label">チャット履歴</p>
+            {historyEntries.map((entry) => (
+              <button
+                key={entry.id}
+                className={`thread-button ${entry.id === currentThread.id ? "active" : ""}`}
+                type="button"
+                onClick={() => openHistory(entry)}
+                disabled={isLoading || isSaving}
+              >
+                <span className="thread-title">{entry.title || "新しい会話"}</span>
+                <span className="thread-dates">
+                  開始: {formatDateTime(entry.startedAt)}
+                  <br />
+                  更新: {formatDateTime(entry.updatedAt)}
+                </span>
+              </button>
+            ))}
+            {!historyEntries.length && !historyError ? (
+              <p className="thread-empty">保存済みのチャットはありません。</p>
+            ) : null}
+            {historyError ? <p className="history-error">{historyError}</p> : null}
+          </div>
+        </div>
+      </aside>
+
+      <section className="chat-panel">
+        <header className="chat-header">
+          <div>
+            <h2>8616 API Interface</h2>
+            <p>ChatGPT 風UIから AI Agent にリクエストを送信します。</p>
+          </div>
+          <button
+            className="markdown-toggle"
+            type="button"
+            aria-pressed={showRawMarkdown}
+            onClick={() => setShowRawMarkdown((current) => !current)}
+          >
+            {showRawMarkdown ? "通常表示" : "Markdown 表示"}
+          </button>
+        </header>
+
+        <div ref={chatLogRef} className="chat-log">
+          {messages.map((message) => (
+            <MessageBubble
+              key={message.id}
+              message={message}
+              showRawMarkdown={showRawMarkdown}
+            />
+          ))}
+        </div>
+
+        <form ref={formRef} className="composer" onSubmit={handleSubmit}>
+          <textarea
+            ref={textareaRef}
+            value={input}
+            rows={1}
+            placeholder="AI Agent に依頼内容を入力..."
+            onChange={(event) => {
+              setInput(event.target.value);
+              resizeTextarea();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                formRef.current?.requestSubmit();
+              }
+            }}
+          />
+          <button type="submit" disabled={!canSubmit}>
+            {isLoading ? "送信中..." : "送信"}
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
