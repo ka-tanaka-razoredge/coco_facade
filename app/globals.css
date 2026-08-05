@@ -42,6 +42,10 @@ textarea {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  height: 100vh;
+  overflow-y: auto;
+  position: sticky;
+  top: 0;
   gap: 24px;
   padding: 28px 20px;
   background: rgba(2, 6, 23, 0.72);
@@ -149,16 +153,28 @@ textarea {
 
 .chat-panel {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 100vh;
+  height: 100vh;
+}
+
+.chat-main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
 }
 
 .chat-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 10;
   gap: 16px;
   padding: 28px 32px 16px;
+  background: rgba(4, 10, 24, 0.9);
+  backdrop-filter: blur(8px);
 }
 
 .markdown-toggle {
@@ -279,14 +295,19 @@ textarea {
 .composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
   gap: 12px;
   padding: 20px 32px 28px;
+  background: rgba(4, 10, 24, 0.9);
+  backdrop-filter: blur(8px);
 }
 
 .composer textarea {
   resize: none;
   min-height: 60px;
-  max-height: 240px;
+  max-height: 420px;
   padding: 18px 20px;
   border: 1px solid var(--border);
   border-radius: 20px;
@@ -331,6 +352,9 @@ textarea {
   }
 
   .sidebar {
+    height: auto;
+    overflow-y: visible;
+    position: static;
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }

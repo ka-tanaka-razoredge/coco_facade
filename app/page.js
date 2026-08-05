@@ -56,8 +56,26 @@ function getThreadTitle(messages) {
   return firstUserMessage.content.slice(0, 48);
 }
 
-function MessageBubble({ message, showRawMarkdown }) {
-  const isRawMarkdown = message.role === "assistant" && showRawMarkdown;
+function formatChatAsMarkdown(messages) {
+  return messages
+    .map((message) => {
+      const speaker = message.role === "user" ? "You" : "Coco";
+      const lines = [`## ${speaker}`, "", "/*", message.content ?? "", "*/"];
+
+      if (message.tool && message.toolResult) {
+        lines.push("", "```json", JSON.stringify(message.toolResult, null, 2), "```");
+      }
+
+      if (message.imageUrl) {
+        lines.push("", `![Generated image](${message.imageUrl})`);
+      }
+
+      return lines.join("\n");
+    })
+    .join("\n\n");
+}
+
+function MessageBubble({ message }) {
   const isAssistant = message.role === "assistant";
 
   return (
@@ -76,11 +94,7 @@ function MessageBubble({ message, showRawMarkdown }) {
       <div className="message-body">
         <p className="message-role">{message.role === "user" ? "You" : "Coco"}</p>
         <div className="message-bubble">
-          {isRawMarkdown ? (
-            <pre className="raw-markdown">{message.content}</pre>
-          ) : (
-            <p>{message.content}</p>
-          )}
+          <p>{message.content}</p>
 
           {message.tool && message.toolResult ? (
             <details className="tool-result">
@@ -118,6 +132,7 @@ export default function HomePage() {
   ]);
 
   const canSubmit = useMemo(() => input.trim().length > 0 && !isLoading, [input, isLoading]);
+  const chatAsMarkdown = useMemo(() => formatChatAsMarkdown(messages), [messages]);
   const userPromptHistory = useMemo(
     () => messages.filter((message) => message.role === "user").map((message) => message.content),
     [messages],
@@ -156,7 +171,7 @@ export default function HomePage() {
     }
 
     textarea.style.height = "auto";
-    textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`;
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 420)}px`;
   };
 
   const resetChat = () => {
@@ -372,7 +387,7 @@ export default function HomePage() {
         <header className="chat-header">
           <div>
             <h2>8616 API Interface</h2>
-            <p>ChatGPT 風UIから AI Agent にリクエストを送信します。</p>
+            <p>Coco is at loaclhost:8616.</p>
           </div>
           <button
             className="markdown-toggle"
@@ -380,82 +395,82 @@ export default function HomePage() {
             aria-pressed={showRawMarkdown}
             onClick={() => setShowRawMarkdown((current) => !current)}
           >
-            {showRawMarkdown ? "通常表示" : "Markdown 表示"}
+            {showRawMarkdown ? "通常表示" : "Markdown表示"}
           </button>
         </header>
 
-        <div ref={chatLogRef} className="chat-log">
-          {messages.map((message) => (
-            <MessageBubble
-              key={message.id}
-              message={message}
-              showRawMarkdown={showRawMarkdown}
+        <div className="chat-main">
+          <div ref={chatLogRef} className="chat-log">
+            {showRawMarkdown ? (
+              <pre className="raw-markdown">{chatAsMarkdown}</pre>
+            ) : (
+              messages.map((message) => <MessageBubble key={message.id} message={message} />)
+            )}
+          </div>
+
+          <form ref={formRef} className="composer" onSubmit={handleSubmit}>
+            <textarea
+              ref={textareaRef}
+              value={input}
+              rows={1}
+              placeholder="AI Agent に依頼内容を入力..."
+              onChange={(event) => {
+                setInput(event.target.value);
+                setHistoryIndex(-1);
+                setInputBeforeHistory("");
+                resizeTextarea();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowUp") {
+                  const target = event.currentTarget;
+                  if (isCaretOnFirstLine(target) && userPromptHistory.length > 0) {
+                    event.preventDefault();
+
+                    if (historyIndex === -1) {
+                      setInputBeforeHistory(input);
+                      showPromptFromHistory(userPromptHistory.length - 1);
+                    } else if (historyIndex > 0) {
+                      showPromptFromHistory(historyIndex - 1);
+                    }
+                  }
+                  return;
+                }
+
+                if (event.key === "ArrowDown" && historyIndex >= 0) {
+                  const target = event.currentTarget;
+                  if (isCaretOnFirstLine(target)) {
+                    event.preventDefault();
+
+                    if (historyIndex < userPromptHistory.length - 1) {
+                      showPromptFromHistory(historyIndex + 1);
+                    } else {
+                      setHistoryIndex(-1);
+                      setInput(inputBeforeHistory);
+                      setInputBeforeHistory("");
+
+                      requestAnimationFrame(() => {
+                        resizeTextarea();
+                        textareaRef.current?.setSelectionRange(
+                          inputBeforeHistory.length,
+                          inputBeforeHistory.length,
+                        );
+                      });
+                    }
+                  }
+                  return;
+                }
+
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  formRef.current?.requestSubmit();
+                }
+              }}
             />
-          ))}
+            <button type="submit" disabled={!canSubmit}>
+              {isLoading ? "送信中..." : "送信"}
+            </button>
+          </form>
         </div>
-
-        <form ref={formRef} className="composer" onSubmit={handleSubmit}>
-          <textarea
-            ref={textareaRef}
-            value={input}
-            rows={1}
-            placeholder="AI Agent に依頼内容を入力..."
-            onChange={(event) => {
-              setInput(event.target.value);
-              setHistoryIndex(-1);
-              setInputBeforeHistory("");
-              resizeTextarea();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowUp") {
-                const target = event.currentTarget;
-                if (isCaretOnFirstLine(target) && userPromptHistory.length > 0) {
-                  event.preventDefault();
-
-                  if (historyIndex === -1) {
-                    setInputBeforeHistory(input);
-                    showPromptFromHistory(userPromptHistory.length - 1);
-                  } else if (historyIndex > 0) {
-                    showPromptFromHistory(historyIndex - 1);
-                  }
-                }
-                return;
-              }
-
-              if (event.key === "ArrowDown" && historyIndex >= 0) {
-                const target = event.currentTarget;
-                if (isCaretOnFirstLine(target)) {
-                  event.preventDefault();
-
-                  if (historyIndex < userPromptHistory.length - 1) {
-                    showPromptFromHistory(historyIndex + 1);
-                  } else {
-                    setHistoryIndex(-1);
-                    setInput(inputBeforeHistory);
-                    setInputBeforeHistory("");
-
-                    requestAnimationFrame(() => {
-                      resizeTextarea();
-                      textareaRef.current?.setSelectionRange(
-                        inputBeforeHistory.length,
-                        inputBeforeHistory.length,
-                      );
-                    });
-                  }
-                }
-                return;
-              }
-
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                formRef.current?.requestSubmit();
-              }
-            }}
-          />
-          <button type="submit" disabled={!canSubmit}>
-            {isLoading ? "送信中..." : "送信"}
-          </button>
-        </form>
       </section>
     </main>
   );
