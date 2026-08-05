@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 function createId() {
@@ -57,12 +58,23 @@ function getThreadTitle(messages) {
 
 function MessageBubble({ message, showRawMarkdown }) {
   const isRawMarkdown = message.role === "assistant" && showRawMarkdown;
+  const isAssistant = message.role === "assistant";
 
   return (
     <article className={`message ${message.role}`}>
-      <div className="avatar" />
+      <div className="avatar" aria-hidden="true">
+        {isAssistant ? (
+          <Image
+            className="avatar-image"
+            src="/images/coco.png"
+            alt=""
+            fill
+            sizes="44px"
+          />
+        ) : null}
+      </div>
       <div className="message-body">
-        <p className="message-role">{message.role === "user" ? "You" : "AI Agent"}</p>
+        <p className="message-role">{message.role === "user" ? "You" : "Coco"}</p>
         <div className="message-bubble">
           {isRawMarkdown ? (
             <pre className="raw-markdown">{message.content}</pre>
