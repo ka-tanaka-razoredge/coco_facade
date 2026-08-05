@@ -109,6 +109,8 @@ export default function HomePage() {
   const [historyEntries, setHistoryEntries] = useState([]);
   const [historyError, setHistoryError] = useState("");
   const [currentThread, setCurrentThread] = useState(createThread);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const [inputBeforeHistory, setInputBeforeHistory] = useState("");
   const [messages, setMessages] = useState(() => [
     createAssistantMessage(
       "こんにちは。8616 の AI Agent API に接続するチャットUIです。依頼内容を入力してください。",
@@ -116,6 +118,10 @@ export default function HomePage() {
   ]);
 
   const canSubmit = useMemo(() => input.trim().length > 0 && !isLoading, [input, isLoading]);
+  const userPromptHistory = useMemo(
+    () => messages.filter((message) => message.role === "user").map((message) => message.content),
+    [messages],
+  );
 
   useEffect(() => {
     chatLogRef.current?.scrollTo({
@@ -161,6 +167,8 @@ export default function HomePage() {
     ]);
     setCurrentThread(createThread());
     setInput("");
+    setHistoryIndex(-1);
+    setInputBeforeHistory("");
 
     requestAnimationFrame(() => {
       resizeTextarea();
@@ -233,7 +241,35 @@ export default function HomePage() {
       startedAt: entry.startedAt,
     });
     setInput("");
+    setHistoryIndex(-1);
+    setInputBeforeHistory("");
     setHistoryError("");
+  };
+
+  const isCaretOnFirstLine = (target) => {
+    const caretStart = target.selectionStart;
+    const caretEnd = target.selectionEnd;
+
+    if (caretStart !== caretEnd) {
+      return false;
+    }
+
+    return !target.value.slice(0, caretStart).includes("\n");
+  };
+
+  const showPromptFromHistory = (nextIndex) => {
+    const nextPrompt = userPromptHistory[nextIndex];
+    if (typeof nextPrompt !== "string") {
+      return;
+    }
+
+    setHistoryIndex(nextIndex);
+    setInput(nextPrompt);
+
+    requestAnimationFrame(() => {
+      resizeTextarea();
+      textareaRef.current?.setSelectionRange(nextPrompt.length, nextPrompt.length);
+    });
   };
 
   const handleSubmit = async (event) => {
@@ -366,9 +402,50 @@ export default function HomePage() {
             placeholder="AI Agent に依頼内容を入力..."
             onChange={(event) => {
               setInput(event.target.value);
+              setHistoryIndex(-1);
+              setInputBeforeHistory("");
               resizeTextarea();
             }}
             onKeyDown={(event) => {
+              if (event.key === "ArrowUp") {
+                const target = event.currentTarget;
+                if (isCaretOnFirstLine(target) && userPromptHistory.length > 0) {
+                  event.preventDefault();
+
+                  if (historyIndex === -1) {
+                    setInputBeforeHistory(input);
+                    showPromptFromHistory(userPromptHistory.length - 1);
+                  } else if (historyIndex > 0) {
+                    showPromptFromHistory(historyIndex - 1);
+                  }
+                }
+                return;
+              }
+
+              if (event.key === "ArrowDown" && historyIndex >= 0) {
+                const target = event.currentTarget;
+                if (isCaretOnFirstLine(target)) {
+                  event.preventDefault();
+
+                  if (historyIndex < userPromptHistory.length - 1) {
+                    showPromptFromHistory(historyIndex + 1);
+                  } else {
+                    setHistoryIndex(-1);
+                    setInput(inputBeforeHistory);
+                    setInputBeforeHistory("");
+
+                    requestAnimationFrame(() => {
+                      resizeTextarea();
+                      textareaRef.current?.setSelectionRange(
+                        inputBeforeHistory.length,
+                        inputBeforeHistory.length,
+                      );
+                    });
+                  }
+                }
+                return;
+              }
+
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
                 formRef.current?.requestSubmit();
