@@ -75,6 +75,81 @@ function formatChatAsMarkdown(messages) {
     .join("\n\n");
 }
 
+function isSafeMediaUrl(value) {
+  if (typeof value !== "string" || !value) {
+    return false;
+  }
+
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function renderAssistantContent(content) {
+  const blocks = String(content ?? "").split(/\n{2,}/);
+
+  return blocks.map((block, index) => {
+    const trimmed = block.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    const imageMatch = trimmed.match(/^<img\s+[^>]*src="([^"]+)"[^>]*\/?>$/i);
+    if (imageMatch && isSafeMediaUrl(imageMatch[1])) {
+      return (
+        <img
+          key={`img-${index}`}
+          className="inline-media inline-image"
+          src={imageMatch[1]}
+          alt="media"
+          loading="lazy"
+        />
+      );
+    }
+
+    const videoMatch = trimmed.match(/^<video\b[^>]*>[\s\S]*<\/video>$/i);
+    if (videoMatch) {
+      const srcMatch = trimmed.match(/<source\s+[^>]*src="([^"]+)"[^>]*\/?>/i);
+      const typeMatch = trimmed.match(/<source\s+[^>]*type="([^"]+)"[^>]*\/?>/i);
+      const sourceUrl = srcMatch?.[1] ?? "";
+
+      if (isSafeMediaUrl(sourceUrl)) {
+        return (
+          <video key={`video-${index}`} className="inline-media inline-video" controls>
+            <source src={sourceUrl} type={typeMatch?.[1] ?? "video/mp4"} />
+            Your browser does not support the video tag.
+          </video>
+        );
+      }
+    }
+
+    const audioMatch = trimmed.match(/^<audio\b[^>]*>[\s\S]*<\/audio>$/i);
+    if (audioMatch) {
+      const srcMatch = trimmed.match(/<source\s+[^>]*src="([^"]+)"[^>]*\/?>/i);
+      const typeMatch = trimmed.match(/<source\s+[^>]*type="([^"]+)"[^>]*\/?>/i);
+      const sourceUrl = srcMatch?.[1] ?? "";
+
+      if (isSafeMediaUrl(sourceUrl)) {
+        return (
+          <audio key={`audio-${index}`} className="inline-media inline-audio" controls>
+            <source src={sourceUrl} type={typeMatch?.[1] ?? "audio/mpeg"} />
+            Your browser does not support the audio tag.
+          </audio>
+        );
+      }
+    }
+
+    return (
+      <p key={`text-${index}`} className="message-text">
+        {block}
+      </p>
+    );
+  });
+}
+
 function MessageBubble({ message }) {
   const isAssistant = message.role === "assistant";
 
@@ -94,7 +169,11 @@ function MessageBubble({ message }) {
       <div className="message-body">
         <p className="message-role">{message.role === "user" ? "You" : "Coco"}</p>
         <div className="message-bubble">
-          <p>{message.content}</p>
+          {isAssistant ? (
+            renderAssistantContent(message.content)
+          ) : (
+            <p className="message-text">{message.content}</p>
+          )}
 
           {message.tool && message.toolResult ? (
             <details className="tool-result">
