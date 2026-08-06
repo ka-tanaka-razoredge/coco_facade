@@ -408,7 +408,9 @@ export default function HomePage() {
             )}
           </div>
 
-          <form ref={formRef} className="composer" onSubmit={handleSubmit}>
+        </div>
+
+        <form ref={formRef} className="composer" onSubmit={handleSubmit}>
             <textarea
               ref={textareaRef}
               value={input}
@@ -469,8 +471,7 @@ export default function HomePage() {
             <button type="submit" disabled={!canSubmit}>
               {isLoading ? "送信中..." : "送信"}
             </button>
-          </form>
-        </div>
+        </form>
       </section>
     </main>
   );

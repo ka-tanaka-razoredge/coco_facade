@@ -152,6 +152,7 @@ textarea {
 }
 
 .chat-panel {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 100vh;
@@ -160,8 +161,9 @@ textarea {
 
 .chat-main {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+  overflow: hidden;
 }
 
 .chat-header {
@@ -201,7 +203,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 24px;
-  padding: 8px 32px 24px;
+  min-height: 0;
+  padding: 8px 32px 180px;
   overflow-y: auto;
 }
 
@@ -295,12 +298,14 @@ textarea {
 .composer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  position: sticky;
+  position: absolute;
+  left: 0;
+  right: 0;
   bottom: 0;
   z-index: 10;
   gap: 12px;
   padding: 20px 32px 28px;
-  background: rgba(4, 10, 24, 0.9);
+  background: rgba(4, 10, 24, 0.01);
   backdrop-filter: blur(8px);
 }
 
