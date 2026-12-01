@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+const MEMO_STORAGE_KEY = "coco.memoWidgets";
+
 function createId() {
   if (typeof crypto !== "undefined" && crypto.randomUUID) {
     return crypto.randomUUID();
@@ -311,6 +313,11 @@ export default function HomePage() {
   const [showRawMarkdown, setShowRawMarkdown] = useState(false);
   const [openMenu, setOpenMenu] = useState(null);
   const menuBarRef = useRef(null);
+  const [widgets, setWidgets] = useState([]);
+  const [now, setNow] = useState(() => Date.now());
+  const [isRightPaneOpen, setIsRightPaneOpen] = useState(false);
+  const memoDialogRef = useRef(null);
+  const [memoDraft, setMemoDraft] = useState("");
   const [historyEntries, setHistoryEntries] = useState([]);
   const [historyError, setHistoryError] = useState("");
   const [currentThread, setCurrentThread] = useState(createThread);
@@ -496,6 +503,96 @@ export default function HomePage() {
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [openMenu]);
+
+  const hasRunningTimer = widgets.some(
+    (widget) => widget.type === "timer" && widget.endsAt > now,
+  );
+
+  useEffect(() => {
+    if (!hasRunningTimer) {
+      return undefined;
+    }
+    let frameId;
+    const tick = () => {
+      setNow(Date.now());
+      frameId = requestAnimationFrame(tick);
+    };
+    frameId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frameId);
+  }, [hasRunningTimer]);
+
+  const removeWidget = (id) => {
+    setWidgets((current) => current.filter((widget) => widget.id !== id));
+  };
+
+  const startGadgetTimer = (minutes) => {
+    const startedAt = Date.now();
+    setNow(startedAt);
+    setWidgets((current) => [
+      ...current,
+      { id: createId(), type: "timer", minutes, endsAt: startedAt + minutes * 60 * 1000 },
+    ]);
+  };
+
+  const showRiskyPeriod = () => {
+    setWidgets((current) =>
+      current.some((widget) => widget.type === "risky")
+        ? current
+        : [...current, { id: createId(), type: "risky" }],
+    );
+  };
+
+  const memosLoadedRef = useRef(false);
+
+  // 保存 effect を読み込み effect より先に宣言し、初回に空配列で上書きしないようにする
+  useEffect(() => {
+    if (!memosLoadedRef.current) {
+      return;
+    }
+    const memos = widgets
+      .filter((widget) => widget.type === "memo")
+      .map(({ id, html }) => ({ id, html }));
+    try {
+      localStorage.setItem(MEMO_STORAGE_KEY, JSON.stringify(memos));
+    } catch {
+      // 保存できない環境では永続化をあきらめる
+    }
+  }, [widgets]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MEMO_STORAGE_KEY) || "[]");
+      if (Array.isArray(saved) && saved.length > 0) {
+        const memos = saved
+          .filter((memo) => memo?.id && typeof memo.html === "string")
+          .map((memo) => ({ id: memo.id, type: "memo", html: memo.html }));
+        setWidgets((current) => {
+          const existingIds = new Set(current.map((widget) => widget.id));
+          return [...memos.filter((memo) => !existingIds.has(memo.id)), ...current];
+        });
+      }
+    } catch {
+      // 壊れた保存データは無視する
+    }
+    memosLoadedRef.current = true;
+  }, []);
+
+  const openMemoDialog = () => {
+    setMemoDraft("");
+    memoDialogRef.current?.showModal();
+  };
+
+  const closeMemoDialog = () => {
+    memoDialogRef.current?.close();
+  };
+
+  const createMemo = () => {
+    if (!memoDraft.trim()) {
+      return;
+    }
+    setWidgets((current) => [...current, { id: createId(), type: "memo", html: memoDraft }]);
+    closeMemoDialog();
+  };
 
   const handleNewChat = async () => {
     if (isLoading || isSaving) {
@@ -750,7 +847,162 @@ export default function HomePage() {
             </div>
           ) : null}
         </div>
+        <div className="menu">
+          <button
+            className={`menu-button ${openMenu === "gadget" ? "active" : ""}`}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === "gadget"}
+            onClick={() => setOpenMenu((current) => (current === "gadget" ? null : "gadget"))}
+          >
+            Gadget
+          </button>
+          {openMenu === "gadget" ? (
+            <div className="menu-dropdown" role="menu">
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpenMenu(null);
+                  startGadgetTimer(3);
+                }}
+              >
+                3 minutes
+              </button>
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpenMenu(null);
+                  // TODO: 5 minutes の動作を実装
+                }}
+              >
+                5 minutes
+              </button>
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpenMenu(null);
+                  showRiskyPeriod();
+                }}
+              >
+                under risky period
+              </button>
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpenMenu(null);
+                  openMemoDialog();
+                }}
+              >
+                add memo
+              </button>
+            </div>
+          ) : null}
+        </div>
       </nav>
+
+      <dialog ref={memoDialogRef} className="memo-dialog" aria-label="add memo">
+        <form
+          method="dialog"
+          onSubmit={(event) => {
+            event.preventDefault();
+            createMemo();
+          }}
+        >
+          <textarea
+            value={memoDraft}
+            onChange={(event) => setMemoDraft(event.target.value)}
+            placeholder="<p>HTML を入力</p>"
+            rows={10}
+          />
+          <div className="widget-actions">
+            <button type="submit" disabled={!memoDraft.trim()}>
+              create
+            </button>
+            <button type="button" className="secondary" onClick={closeMemoDialog}>
+              cancel
+            </button>
+          </div>
+        </form>
+      </dialog>
+
+      <div className="widget-container" role="region" aria-label="container for widgets">
+        {widgets.map((widget) => {
+          if (widget.type === "timer") {
+            const remainingMs = Math.max(0, widget.endsAt - now);
+            const isFinished = remainingMs === 0;
+            const mm = String(Math.floor(remainingMs / 60000)).padStart(2, "0");
+            const ss = String(Math.floor(remainingMs / 1000) % 60).padStart(2, "0");
+            const ms = String(remainingMs % 1000).padStart(3, "0");
+            return (
+              <div key={widget.id} className={`widget ${isFinished ? "finished" : ""}`}>
+                <span className="widget-label">
+                  {isFinished ? "Time's up!" : `${widget.minutes} minutes`}
+                </span>
+                <span className="widget-countdown">{`${mm}:${ss}.${ms}`}</span>
+                <div className="widget-actions">
+                  <button
+                    type="button"
+                    disabled={!isFinished}
+                    onClick={() => removeWidget(widget.id)}
+                  >
+                    I got it
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={isFinished}
+                    onClick={() => removeWidget(widget.id)}
+                  >
+                    cancel
+                  </button>
+                </div>
+              </div>
+            );
+          }
+          if (widget.type === "memo") {
+            return (
+              <div key={widget.id} className="widget memo">
+                <iframe
+                  className="memo-frame"
+                  title="memo"
+                  sandbox="allow-same-origin"
+                  srcDoc={`<!doctype html><meta charset="utf-8"><style>body{margin:0;padding:8px;color:#000;background:#fff;font-family:Inter,"Noto Sans JP",system-ui,sans-serif;}</style>${widget.html}`}
+                  onLoad={(event) => {
+                    const frame = event.currentTarget;
+                    const height = frame.contentDocument?.documentElement.scrollHeight;
+                    if (height) {
+                      frame.style.height = `${height}px`;
+                    }
+                  }}
+                />
+                <div className="widget-actions">
+                  <button type="button" onClick={() => removeWidget(widget.id)}>
+                    expired
+                  </button>
+                </div>
+              </div>
+            );
+          }
+          return (
+            <div key={widget.id} className="widget risky">
+              <span className="widget-message">You are in under risky period!</span>
+              <div className="widget-actions">
+                <button type="button" onClick={() => removeWidget(widget.id)}>
+                  solved
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       <aside className="sidebar">
         <div>
@@ -916,6 +1168,19 @@ export default function HomePage() {
             </button>
         </form>
       </section>
+
+      <aside className={`right-pane ${isRightPaneOpen ? "open" : ""}`}>
+        <button
+          className="right-pane-toggle"
+          type="button"
+          aria-expanded={isRightPaneOpen}
+          aria-label={isRightPaneOpen ? "右ペインを折り畳む" : "右ペインを開く"}
+          onClick={() => setIsRightPaneOpen((current) => !current)}
+        >
+          {isRightPaneOpen ? "»" : "«"}
+        </button>
+        {isRightPaneOpen ? <div className="right-pane-body" /> : null}
+      </aside>
     </main>
   );
 }

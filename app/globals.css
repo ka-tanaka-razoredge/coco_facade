@@ -35,9 +35,9 @@ textarea {
 
 .app-shell {
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  grid-template-rows: var(--menubar-height) minmax(0, 1fr);
-  min-height: 100vh;
+  grid-template-columns: 280px minmax(0, 1fr) auto;
+  grid-template-rows: var(--menubar-height) auto minmax(0, 1fr);
+  height: 100vh;
 }
 
 .menu-bar {
@@ -111,10 +111,8 @@ textarea {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  height: calc(100vh - var(--menubar-height));
+  min-height: 0;
   overflow-y: auto;
-  position: sticky;
-  top: var(--menubar-height);
   gap: 24px;
   padding: 28px 20px;
   background: rgba(2, 6, 23, 0.72);
@@ -224,8 +222,7 @@ textarea {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  min-height: calc(100vh - var(--menubar-height));
-  height: calc(100vh - var(--menubar-height));
+  min-height: 0;
 }
 
 .chat-main {
@@ -480,14 +477,19 @@ textarea {
 @media (max-width: 960px) {
   .app-shell {
     grid-template-columns: 1fr;
+    grid-template-rows: var(--menubar-height) auto auto auto auto;
+    height: auto;
+    min-height: 100vh;
   }
 
   .sidebar {
-    height: auto;
     overflow-y: visible;
-    position: static;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+  }
+
+  .chat-panel {
+    height: calc(100vh - var(--menubar-height));
   }
 }
 
@@ -555,4 +557,177 @@ textarea {
 .confirmation-status {
   margin: 10px 0 0;
   color: var(--muted);
+}
+
+.widget-container {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 40vh;
+  overflow-y: auto;
+  padding: 8px 16px;
+  background: rgba(2, 6, 23, 0.8);
+  border-bottom: 1px solid var(--border);
+}
+
+.widget-container:empty {
+  height: 0;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.widget {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.widget.finished {
+  border-left-color: #f59e0b;
+}
+
+.widget.risky {
+  border-left-color: #ef4444;
+}
+
+.widget-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.widget-countdown {
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.widget-message {
+  font-weight: 600;
+}
+
+.widget-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.widget-actions button {
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.widget-actions button.secondary {
+  background: rgba(148, 163, 184, 0.2);
+  color: var(--text);
+}
+
+.widget-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.right-pane {
+  display: flex;
+  min-height: 0;
+  width: 32px;
+  background: rgba(2, 6, 23, 0.72);
+  border-left: 1px solid var(--border);
+  transition: width 0.2s ease;
+}
+
+.right-pane.open {
+  width: 280px;
+}
+
+.right-pane-toggle {
+  flex: none;
+  width: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.right-pane-toggle:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text);
+}
+
+.right-pane-body {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+@media (max-width: 960px) {
+  .right-pane,
+  .right-pane.open {
+    flex-direction: column;
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .right-pane-toggle {
+    width: 100%;
+    height: 32px;
+  }
+}
+
+.widget.memo {
+  align-items: flex-start;
+  border-left-color: #60a5fa;
+}
+
+.memo-frame {
+  width: 320px;
+  max-width: 60vw;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: #fff;
+  color-scheme: light;
+}
+
+.memo-dialog {
+  width: min(560px, 90vw);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #0f172a;
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.memo-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.6);
+}
+
+.memo-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.memo-dialog textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.6);
+  color: var(--text);
+  font-family: ui-monospace, monospace;
+  resize: vertical;
 }
