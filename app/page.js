@@ -20,12 +20,68 @@ function createAssistantMessage(content, extra = {}) {
   };
 }
 
-function createUserMessage(content) {
+function createAssistantMessageFromResult(result) {
+  return createAssistantMessage(result.answer ?? "", {
+    tool: result.tool ?? null,
+    toolResult: result.tool_result ?? null,
+    imageUrl: result.imageUrl ?? null,
+    confirmation: result.confirmation ? { ...result.confirmation, status: "pending" } : null,
+    imageJobId:
+      result.tool === "generate_image" && result.tool_result?.job_id ? result.tool_result.job_id : null,
+  });
+}
+
+const IMAGE_JOB_POLL_MS = 2000;
+const IMAGE_JOB_TIMEOUT_MS = 15 * 60 * 1000;
+
+function createUserMessage(content, attachments = []) {
   return {
     id: createId(),
     role: "user",
     content,
+    ...(attachments.length ? { attachments } : {}),
   };
+}
+
+const PASTEABLE_MEDIA = /^(image|video|audio)\//;
+
+function mediaKind(type) {
+  return String(type ?? "").split("/")[0];
+}
+
+function MediaPreview({ url, type, name, className = "" }) {
+  const kind = mediaKind(type);
+  if (kind === "image") {
+    return <img className={`inline-media inline-image ${className}`} src={url} alt={name ?? "attachment"} />;
+  }
+  if (kind === "video") {
+    return <video className={`inline-media inline-video ${className}`} src={url} controls />;
+  }
+  if (kind === "audio") {
+    return <audio className={`inline-media inline-audio ${className}`} src={url} controls />;
+  }
+  return null;
+}
+
+async function uploadAttachment(attachment) {
+  const response = await fetch("/api/uploads", {
+    method: "POST",
+    headers: { "Content-Type": attachment.type },
+    body: attachment.file,
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(result.error ?? `Upload failed (${response.status})`);
+  }
+  return { ...result, name: attachment.name };
+}
+
+function buildQueryWithAttachments(text, uploaded) {
+  if (!uploaded.length) {
+    return text;
+  }
+  const lines = uploaded.map((file) => `- ${file.absolutePath} (${file.type}, ${file.name})`);
+  return [text || "添付ファイルを確認してください。", "", "添付ファイル:", ...lines].join("\n");
 }
 
 function createThread() {
@@ -64,6 +120,10 @@ function formatChatAsMarkdown(messages) {
 
       if (message.tool && message.toolResult) {
         lines.push("", "```json", JSON.stringify(message.toolResult, null, 2), "```");
+      }
+
+      for (const attachment of message.attachments ?? []) {
+        lines.push("", `![${attachment.name}](${attachment.url})`);
       }
 
       if (message.imageUrl) {
@@ -150,7 +210,45 @@ function renderAssistantContent(content) {
   });
 }
 
-function MessageBubble({ message }) {
+const CONFIRMATION_STATUS_LABELS = {
+  running: "実行中...",
+  approved: "実行しました",
+  cancelled: "キャンセルしました",
+};
+
+function ConfirmationPanel({ confirmation, disabled, onDecide }) {
+  const status = confirmation.status ?? "pending";
+
+  return (
+    <div className="confirmation">
+      <p className="confirmation-title">変更の確認</p>
+      <p className="message-text">{confirmation.summary}</p>
+      <details className="tool-result" open>
+        <summary>実行するスクリプト</summary>
+        <pre>{confirmation.script}</pre>
+      </details>
+      {status === "pending" ? (
+        <div className="confirmation-actions">
+          <button type="button" onClick={() => onDecide(true)} disabled={disabled}>
+            実行
+          </button>
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={() => onDecide(false)}
+            disabled={disabled}
+          >
+            キャンセル
+          </button>
+        </div>
+      ) : (
+        <p className="confirmation-status">{CONFIRMATION_STATUS_LABELS[status] ?? status}</p>
+      )}
+    </div>
+  );
+}
+
+function MessageBubble({ message, confirmDisabled, onConfirm }) {
   const isAssistant = message.role === "assistant";
 
   return (
@@ -174,6 +272,18 @@ function MessageBubble({ message }) {
           ) : (
             <p className="message-text">{message.content}</p>
           )}
+
+          {(message.attachments ?? []).map((attachment) => (
+            <MediaPreview key={attachment.path} {...attachment} />
+          ))}
+
+          {message.confirmation ? (
+            <ConfirmationPanel
+              confirmation={message.confirmation}
+              disabled={confirmDisabled}
+              onDecide={(approved) => onConfirm(message.id, approved)}
+            />
+          ) : null}
 
           {message.tool && message.toolResult ? (
             <details className="tool-result">
@@ -199,6 +309,8 @@ export default function HomePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showRawMarkdown, setShowRawMarkdown] = useState(false);
+  const [openMenu, setOpenMenu] = useState(null);
+  const menuBarRef = useRef(null);
   const [historyEntries, setHistoryEntries] = useState([]);
   const [historyError, setHistoryError] = useState("");
   const [currentThread, setCurrentThread] = useState(createThread);
@@ -210,7 +322,55 @@ export default function HomePage() {
     ),
   ]);
 
-  const canSubmit = useMemo(() => input.trim().length > 0 && !isLoading, [input, isLoading]);
+  const [attachments, setAttachments] = useState([]);
+
+  const canSubmit = useMemo(
+    () => (input.trim().length > 0 || attachments.length > 0) && !isLoading,
+    [input, attachments, isLoading],
+  );
+
+  const addAttachments = (files) => {
+    const media = files.filter((file) => PASTEABLE_MEDIA.test(file.type));
+    if (!media.length) {
+      return false;
+    }
+    setAttachments((current) => [
+      ...current,
+      ...media.map((file) => ({
+        id: createId(),
+        file,
+        name: file.name || `pasted.${file.type.split("/")[1] ?? "bin"}`,
+        type: file.type,
+        previewUrl: URL.createObjectURL(file),
+      })),
+    ]);
+    return true;
+  };
+
+  const removeAttachment = (id) => {
+    setAttachments((current) => {
+      const target = current.find((attachment) => attachment.id === id);
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return current.filter((attachment) => attachment.id !== id);
+    });
+  };
+
+  const clearAttachments = () => {
+    setAttachments((current) => {
+      current.forEach((attachment) => URL.revokeObjectURL(attachment.previewUrl));
+      return [];
+    });
+  };
+
+  const handlePaste = (event) => {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    // Let plain-text pastes through untouched; only take over when media is on the clipboard.
+    if (addAttachments(files) && !event.clipboardData.getData("text/plain")) {
+      event.preventDefault();
+    }
+  };
   const chatAsMarkdown = useMemo(() => formatChatAsMarkdown(messages), [messages]);
   const userPromptHistory = useMemo(
     () => messages.filter((message) => message.role === "user").map((message) => message.content),
@@ -261,6 +421,7 @@ export default function HomePage() {
     ]);
     setCurrentThread(createThread());
     setInput("");
+    clearAttachments();
     setHistoryIndex(-1);
     setInputBeforeHistory("");
 
@@ -313,6 +474,28 @@ export default function HomePage() {
       setIsSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (!openMenu) {
+      return undefined;
+    }
+    const handlePointerDown = (event) => {
+      if (!menuBarRef.current?.contains(event.target)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
 
   const handleNewChat = async () => {
     if (isLoading || isSaving) {
@@ -369,17 +552,33 @@ export default function HomePage() {
   const handleSubmit = async (event) => {
     event.preventDefault();
 
-    const query = input.trim();
-    if (!query || isLoading) {
+    const text = input.trim();
+    if ((!text && !attachments.length) || isLoading) {
       return;
     }
 
-    const userMessage = createUserMessage(query);
+    setIsLoading(true);
+
+    let uploaded = [];
+    try {
+      uploaded = await Promise.all(attachments.map(uploadAttachment));
+    } catch (error) {
+      // Keep the text and attachments so the user can retry.
+      setMessages((current) => [...current, createAssistantMessage(`エラー: ${error.message}`)]);
+      setIsLoading(false);
+      return;
+    }
+
+    const query = buildQueryWithAttachments(text, uploaded);
+    const userMessage = createUserMessage(
+      text,
+      uploaded.map(({ path, url, type, name }) => ({ path, url, type, name })),
+    );
     const pendingMessage = createAssistantMessage("Thinking...");
 
     setMessages((current) => [...current, userMessage, pendingMessage]);
     setInput("");
-    setIsLoading(true);
+    clearAttachments();
 
     requestAnimationFrame(() => resizeTextarea());
 
@@ -398,15 +597,119 @@ export default function HomePage() {
         throw new Error(result.error ?? `Request failed (${response.status})`);
       }
 
+      const assistantMessage = createAssistantMessageFromResult(result);
       setMessages((current) => [
         ...current.filter((message) => message.id !== pendingMessage.id),
-        createAssistantMessage(result.answer ?? "", {
-          tool: result.tool ?? null,
-          toolResult: result.tool_result ?? null,
-          imageUrl: result.imageUrl ?? null,
-        }),
+        assistantMessage,
+      ]);
+      if (assistantMessage.imageJobId) {
+        pollImageJob(assistantMessage.id, assistantMessage.imageJobId);
+      }
+    } catch (error) {
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== pendingMessage.id),
+        createAssistantMessage(`エラー: ${error.message}`),
+      ]);
+    } finally {
+      setIsLoading(false);
+      textareaRef.current?.focus();
+    }
+  };
+
+  const updateMessage = (messageId, fields) => {
+    setMessages((current) =>
+      current.map((message) => (message.id === messageId ? { ...message, ...fields } : message)),
+    );
+  };
+
+  // Runs in the background so the chat input stays usable while the image is generated.
+  const pollImageJob = async (messageId, jobId) => {
+    const deadline = Date.now() + IMAGE_JOB_TIMEOUT_MS;
+
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, IMAGE_JOB_POLL_MS));
+
+      try {
+        const response = await fetch(`/api/image-job?id=${encodeURIComponent(jobId)}`, {
+          cache: "no-store",
+        });
+        const job = await response.json();
+
+        if (!response.ok) {
+          throw new Error(job.error ?? `Request failed (${response.status})`);
+        }
+
+        if (job.state === "done") {
+          updateMessage(messageId, {
+            content: `画像を生成しました。\nprompt: ${job.prompt}`,
+            toolResult: job,
+            imageUrl: job.imageUrl ?? null,
+            imageJobId: null,
+          });
+          return;
+        }
+
+        if (job.state === "error") {
+          updateMessage(messageId, {
+            content: `画像生成に失敗しました: ${job.error}`,
+            toolResult: job,
+            imageJobId: null,
+          });
+          return;
+        }
+      } catch (error) {
+        updateMessage(messageId, {
+          content: `画像生成の状態を取得できませんでした: ${error.message}`,
+          imageJobId: null,
+        });
+        return;
+      }
+    }
+
+    updateMessage(messageId, { content: "画像生成がタイムアウトしました。", imageJobId: null });
+  };
+
+  const setConfirmationStatus = (messageId, status) => {
+    setMessages((current) =>
+      current.map((message) =>
+        message.id === messageId && message.confirmation
+          ? { ...message, confirmation: { ...message.confirmation, status } }
+          : message,
+      ),
+    );
+  };
+
+  const handleConfirm = async (messageId, approved) => {
+    const target = messages.find((message) => message.id === messageId);
+    if (!target?.confirmation || isLoading) {
+      return;
+    }
+
+    const pendingMessage = createAssistantMessage(approved ? "DAZ Studio で実行中..." : "キャンセル中...");
+    setConfirmationStatus(messageId, "running");
+    setMessages((current) => [...current, pendingMessage]);
+    setIsLoading(true);
+
+    try {
+      const response = await fetch("/api/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: target.confirmation.id, approved }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        throw new Error(result.error ?? `Request failed (${response.status})`);
+      }
+
+      setConfirmationStatus(messageId, approved ? "approved" : "cancelled");
+      setMessages((current) => [
+        ...current.filter((message) => message.id !== pendingMessage.id),
+        createAssistantMessageFromResult(result),
       ]);
     } catch (error) {
+      // The request may not have reached the agent; let the user decide again.
+      setConfirmationStatus(messageId, "pending");
       setMessages((current) => [
         ...current.filter((message) => message.id !== pendingMessage.id),
         createAssistantMessage(`エラー: ${error.message}`),
@@ -419,6 +722,36 @@ export default function HomePage() {
 
   return (
     <main className="app-shell">
+      <nav className="menu-bar" ref={menuBarRef} aria-label="メニューバー">
+        <div className="menu">
+          <button
+            className={`menu-button ${openMenu === "file" ? "active" : ""}`}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={openMenu === "file"}
+            onClick={() => setOpenMenu((current) => (current === "file" ? null : "file"))}
+          >
+            File
+          </button>
+          {openMenu === "file" ? (
+            <div className="menu-dropdown" role="menu">
+              <button
+                className="menu-item"
+                type="button"
+                role="menuitem"
+                disabled={isLoading || isSaving}
+                onClick={() => {
+                  setOpenMenu(null);
+                  handleNewChat();
+                }}
+              >
+                新しいチャット
+              </button>
+            </div>
+          ) : null}
+        </div>
+      </nav>
+
       <aside className="sidebar">
         <div>
           <p className="sidebar-label">AI Agent</p>
@@ -483,18 +816,49 @@ export default function HomePage() {
             {showRawMarkdown ? (
               <pre className="raw-markdown">{chatAsMarkdown}</pre>
             ) : (
-              messages.map((message) => <MessageBubble key={message.id} message={message} />)
+              messages.map((message) => (
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  confirmDisabled={isLoading}
+                  onConfirm={handleConfirm}
+                />
+              ))
             )}
           </div>
 
         </div>
 
         <form ref={formRef} className="composer" onSubmit={handleSubmit}>
+            {attachments.length ? (
+              <div className="attachment-tray">
+                {attachments.map((attachment) => (
+                  <div key={attachment.id} className="attachment-item" title={attachment.name}>
+                    <MediaPreview
+                      url={attachment.previewUrl}
+                      type={attachment.type}
+                      name={attachment.name}
+                      className="attachment-media"
+                    />
+                    <button
+                      type="button"
+                      className="attachment-remove"
+                      aria-label={`${attachment.name} を削除`}
+                      onClick={() => removeAttachment(attachment.id)}
+                      disabled={isLoading}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
             <textarea
               ref={textareaRef}
               value={input}
               rows={1}
               placeholder="AI Agent に依頼内容を入力..."
+              onPaste={handlePaste}
               onChange={(event) => {
                 setInput(event.target.value);
                 setHistoryIndex(-1);

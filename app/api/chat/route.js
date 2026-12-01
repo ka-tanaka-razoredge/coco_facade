@@ -4,7 +4,7 @@ import path from "node:path";
 import { NextResponse } from "next/server";
 
 const backendUrl = process.env.AIAGENT_API_URL ?? "http://127.0.0.1:8616/ask";
-const projectRoot = path.resolve(process.cwd(), "..");
+const projectRoot = path.resolve(process.cwd(), "..", "coco_execs");
 const generatedRoot = path.join(projectRoot, "generated");
 
 function buildImageUrl(toolResult) {

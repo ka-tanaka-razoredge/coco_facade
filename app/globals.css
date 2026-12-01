@@ -10,6 +10,7 @@
   --assistant: #162033;
   --user: #0f766e;
   --shadow: 0 24px 60px rgba(2, 6, 23, 0.35);
+  --menubar-height: 36px;
   font-family: Inter, "Noto Sans JP", system-ui, sans-serif;
 }
 
@@ -35,17 +36,85 @@ textarea {
 .app-shell {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-rows: var(--menubar-height) minmax(0, 1fr);
   min-height: 100vh;
+}
+
+.menu-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: stretch;
+  height: var(--menubar-height);
+  padding: 0 8px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(2, 6, 23, 0.9);
+  border-bottom: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+}
+
+.menu {
+  position: relative;
+  display: flex;
+}
+
+.menu-button {
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.menu-button:hover,
+.menu-button.active {
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.menu-dropdown {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  min-width: 200px;
+  padding: 4px;
+  background: #0f172a;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.menu-item {
+  display: block;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover:not(:disabled) {
+  background: rgba(16, 163, 127, 0.2);
+}
+
+.menu-item:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
 }
 
 .sidebar {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  height: 100vh;
+  height: calc(100vh - var(--menubar-height));
   overflow-y: auto;
   position: sticky;
-  top: 0;
+  top: var(--menubar-height);
   gap: 24px;
   padding: 28px 20px;
   background: rgba(2, 6, 23, 0.72);
@@ -155,8 +224,8 @@ textarea {
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  min-height: 100vh;
-  height: 100vh;
+  min-height: calc(100vh - var(--menubar-height));
+  height: calc(100vh - var(--menubar-height));
 }
 
 .chat-main {
@@ -329,6 +398,43 @@ textarea {
   backdrop-filter: blur(8px);
 }
 
+.attachment-tray {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.attachment-item {
+  position: relative;
+}
+
+.attachment-item .attachment-media {
+  margin-top: 0;
+  width: auto;
+  max-width: 220px;
+  max-height: 120px;
+  object-fit: cover;
+}
+
+.attachment-item .inline-audio.attachment-media {
+  width: 260px;
+}
+
+.composer .attachment-remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-height: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 24px;
+  cursor: pointer;
+}
+
 .composer textarea {
   resize: none;
   min-height: 60px;
@@ -401,4 +507,52 @@ textarea {
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.confirmation {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 14px;
+  background: rgba(251, 191, 36, 0.06);
+}
+
+.confirmation-title {
+  margin: 0 0 6px;
+  color: #fbbf24;
+  font-weight: 700;
+}
+
+.confirmation-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.confirmation-actions button:not(.secondary-button) {
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirmation-actions button:not(.secondary-button):hover:enabled {
+  background: var(--accent-strong);
+}
+
+.confirmation-actions .secondary-button {
+  padding: 10px 16px;
+}
+
+.confirmation-actions button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.confirmation-status {
+  margin: 10px 0 0;
+  color: var(--muted);
 }

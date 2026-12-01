@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-const projectRoot = path.resolve(process.cwd(), "..");
+const projectRoot = path.resolve(process.cwd(), "..", "coco_execs");
 const generatedRoot = path.join(projectRoot, "generated");
 
 function detectContentType(filePath) {
