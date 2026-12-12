@@ -40,6 +40,7 @@ export async function POST(request) {
   }
 
   const query = typeof payload?.query === "string" ? payload.query.trim() : "";
+  const requestId = typeof payload?.request_id === "string" ? payload.request_id : undefined;
   if (!query) {
     return NextResponse.json({ error: "query is required." }, { status: 400 });
   }
@@ -50,7 +51,7 @@ export async function POST(request) {
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ query }),
+      body: JSON.stringify({ query, request_id: requestId }),
       cache: "no-store",
     });
 

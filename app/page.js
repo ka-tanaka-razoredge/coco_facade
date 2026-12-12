@@ -13,6 +13,14 @@ function createId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+// crypto.randomUUID is missing on plain http pages other than localhost.
+function createRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function createAssistantMessage(content, extra = {}) {
   return {
     id: createId(),
@@ -309,6 +317,8 @@ export default function HomePage() {
   const textareaRef = useRef(null);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  // The /ask request in flight, so the stop button can abort it.
+  const pendingRequestRef = useRef(null);
   const [isSaving, setIsSaving] = useState(false);
   const [showRawMarkdown, setShowRawMarkdown] = useState(false);
   const [openMenu, setOpenMenu] = useState(null);
@@ -672,6 +682,9 @@ export default function HomePage() {
       uploaded.map(({ path, url, type, name }) => ({ path, url, type, name })),
     );
     const pendingMessage = createAssistantMessage("Thinking...");
+    const requestId = createRequestId();
+    const controller = new AbortController();
+    pendingRequestRef.current = { requestId, controller };
 
     setMessages((current) => [...current, userMessage, pendingMessage]);
     setInput("");
@@ -685,7 +698,8 @@ export default function HomePage() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ query }),
+        body: JSON.stringify({ query, request_id: requestId }),
+        signal: controller.signal,
       });
 
       const result = await response.json();
@@ -703,14 +717,32 @@ export default function HomePage() {
         pollImageJob(assistantMessage.id, assistantMessage.imageJobId);
       }
     } catch (error) {
+      const text = controller.signal.aborted ? "停止しました。" : `エラー: ${error.message}`;
       setMessages((current) => [
         ...current.filter((message) => message.id !== pendingMessage.id),
-        createAssistantMessage(`エラー: ${error.message}`),
+        createAssistantMessage(text),
       ]);
     } finally {
+      pendingRequestRef.current = null;
       setIsLoading(false);
       textareaRef.current?.focus();
     }
+  };
+
+  // Stop button: stop waiting here and tell Coco to skip its remaining LLM calls and tools.
+  const handleStop = () => {
+    const pending = pendingRequestRef.current;
+    if (!pending) {
+      return;
+    }
+    pending.controller.abort();
+    fetch("/api/cancel", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ request_id: pending.requestId }),
+    }).catch(() => {});
   };
 
   const updateMessage = (messageId, fields) => {
@@ -1163,9 +1195,15 @@ export default function HomePage() {
                 }
               }}
             />
-            <button type="submit" disabled={!canSubmit}>
-              {isLoading ? "送信中..." : "送信"}
-            </button>
+            {isLoading && pendingRequestRef.current ? (
+              <button type="button" onClick={handleStop}>
+                停止
+              </button>
+            ) : (
+              <button type="submit" disabled={!canSubmit}>
+                {isLoading ? "送信中..." : "送信"}
+              </button>
+            )}
         </form>
       </section>
 
