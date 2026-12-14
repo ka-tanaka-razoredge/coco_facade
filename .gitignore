@@ -17,3 +17,7 @@ pnpm-debug.log*
 # system/editor artifacts
 .DS_Store
 Thumbs.db
+
+# tool images
+public/images/tools/kyoko.png
+public/images/tools/sitri.png

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 
 const MEMO_STORAGE_KEY = "coco.memoWidgets";
 
@@ -35,6 +35,10 @@ function createAssistantMessageFromResult(result) {
     tool: result.tool ?? null,
     toolResult: result.tool_result ?? null,
     imageUrl: result.imageUrl ?? null,
+    // ツール一覧のカードの段: 直属の agent / 自分のツール / 孫以下の agent (空の段は入れない)
+    toolCardGroups: [result.agent_cards, result.tool_cards, result.descendant_cards].filter(
+      (cards) => Array.isArray(cards) && cards.length > 0,
+    ),
     confirmation: result.confirmation ? { ...result.confirmation, status: "pending" } : null,
     imageJobId:
       result.tool === "generate_image" && result.tool_result?.job_id ? result.tool_result.job_id : null,
@@ -258,6 +262,29 @@ function ConfirmationPanel({ confirmation, disabled, onDecide }) {
   );
 }
 
+// /tools の一覧で、ツールごとに 1 枚出すカード。画像が無いツールは頭文字で代用する
+function ToolCard({ card }) {
+  const name = String(card?.name ?? "");
+
+  return (
+    <div className="tool-card">
+      <div className="tool-card-image">
+        {card?.imageUrl ? (
+          <img src={card.imageUrl} alt="" loading="lazy" />
+        ) : (
+          <span className="tool-card-initial" aria-hidden="true">
+            {name.charAt(0).toUpperCase()}
+          </span>
+        )}
+      </div>
+      <div className="tool-card-body">
+        <p className="tool-card-name">{name}</p>
+        {card?.description ? <p className="tool-card-description">{card.description}</p> : null}
+      </div>
+    </div>
+  );
+}
+
 function MessageBubble({ message, confirmDisabled, onConfirm }) {
   const isAssistant = message.role === "assistant";
 
@@ -282,6 +309,18 @@ function MessageBubble({ message, confirmDisabled, onConfirm }) {
           ) : (
             <p className="message-text">{message.content}</p>
           )}
+
+          {/* 段の間に separator を引く */}
+          {(message.toolCardGroups ?? []).map((cards, index) => (
+            <Fragment key={cards[0].name}>
+              {index > 0 ? <hr className="tool-cards-separator" /> : null}
+              <div className="tool-cards">
+                {cards.map((card) => (
+                  <ToolCard key={card.name} card={card} />
+                ))}
+              </div>
+            </Fragment>
+          ))}
 
           {(message.attachments ?? []).map((attachment) => (
             <MediaPreview key={attachment.path} {...attachment} />
@@ -814,7 +853,9 @@ export default function HomePage() {
       return;
     }
 
-    const pendingMessage = createAssistantMessage(approved ? "DAZ Studio で実行中..." : "キャンセル中...");
+    const pendingMessage = createAssistantMessage(
+      approved ? target.confirmation.running_message ?? "実行中..." : "キャンセル中...",
+    );
     setConfirmationStatus(messageId, "running");
     setMessages((current) => [...current, pendingMessage]);
     setIsLoading(true);

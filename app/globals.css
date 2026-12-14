@@ -353,6 +353,76 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+.tool-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.tool-cards-separator {
+  margin: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.tool-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(2, 6, 23, 0.64);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+
+.tool-card-image {
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(16, 163, 127, 0.18);
+  border: 1px solid var(--border);
+}
+
+.tool-card-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.tool-card-initial {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.tool-card-body {
+  min-width: 0;
+}
+
+.tool-card-name {
+  margin: 0 0 4px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.tool-card-description {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .tool-result {
   margin-top: 16px;
   padding-top: 12px;
